@@ -101,17 +101,21 @@ class TransactionCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            DateFormat('dd MMM, hh:mm a')
-                                .format(transaction.date),
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelSmall
-                                ?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
+                          Expanded(
+                            child: Text(
+                              DateFormat('dd MMM, hh:mm a')
+                                  .format(transaction.date),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                            ),
                           ),
                           if (transaction.invoiceUrl != null &&
                               transaction.invoiceUrl!.isNotEmpty) ...[
@@ -131,12 +135,18 @@ class TransactionCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 // Amount
-                Text(
-                  '${isAdvance ? '+' : '-'} ${currencyFormat.format(transaction.amount)}',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        color: color,
-                        fontWeight: FontWeight.w700,
-                      ),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 120),
+                  child: Text(
+                    '${isAdvance ? '+' : '-'} ${currencyFormat.format(transaction.amount)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: color,
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
                 ),
               ],
             ),

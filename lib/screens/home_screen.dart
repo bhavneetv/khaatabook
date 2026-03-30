@@ -102,7 +102,7 @@ class _NavItem extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -111,9 +111,9 @@ class _NavItem extends StatelessWidget {
               color: selected
                   ? Theme.of(context).colorScheme.primary
                   : Theme.of(context).colorScheme.onSurfaceVariant,
-              size: 24,
+              size: 22,
             ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 1),
             Text(
               label,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -122,7 +122,11 @@ class _NavItem extends StatelessWidget {
                         : Theme.of(context).colorScheme.onSurfaceVariant,
                     fontWeight:
                         selected ? FontWeight.w600 : FontWeight.w400,
+                    height: 1,
                   ),
+              maxLines: 1,
+              overflow: TextOverflow.fade,
+              softWrap: false,
             ),
           ],
         ),
