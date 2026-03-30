@@ -1,0 +1,726 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+import '../config/app_theme.dart';
+import '../providers/transaction_provider.dart';
+import '../providers/customer_provider.dart';
+import '../providers/connectivity_provider.dart';
+import '../widgets/transaction_card.dart';
+import '../widgets/empty_state.dart';
+import '../widgets/offline_banner.dart';
+import '../models/transaction.dart';
+import '../models/customer.dart';
+
+class EntriesScreen extends ConsumerStatefulWidget {
+  const EntriesScreen({super.key});
+
+  @override
+  ConsumerState<EntriesScreen> createState() => _EntriesScreenState();
+}
+
+class _EntriesScreenState extends ConsumerState<EntriesScreen> {
+  String _searchQuery = '';
+  String? _typeFilter;
+  DateTimeRange? _dateRange;
+  String? _cityFilter;
+  final _searchController = TextEditingController();
+
+  bool _showAdvancedFilters = false;
+  bool _groupByCustomer = false;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _clearAllFilters() {
+    setState(() {
+      _searchQuery = '';
+      _typeFilter = null;
+      _dateRange = null;
+      _cityFilter = null;
+      _cityFilter = null;
+      _groupByCustomer = false;
+      _searchController.clear();
+      _showAdvancedFilters = false;
+    });
+  }
+
+  bool get _hasActiveFilters =>
+      _typeFilter != null || _dateRange != null || _cityFilter != null || _groupByCustomer;
+
+  Future<void> _pickDateRange() async {
+    final now = DateTime.now();
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: now.add(const Duration(days: 1)),
+      initialDateRange: _dateRange ??
+          DateTimeRange(
+            start: now.subtract(const Duration(days: 30)),
+            end: now,
+          ),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: Theme.of(context).colorScheme.copyWith(
+                  primary: AppTheme.primary,
+                ),
+          ),
+          child: child!,
+        );
+      },
+    );
+    if (picked != null) {
+      setState(() => _dateRange = picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final transactionsAsync = ref.watch(transactionListProvider);
+    final customersAsync = ref.watch(customerListProvider);
+    final isOnline = ref.watch(isOnlineProvider);
+
+    // Build list of unique cities from customers
+    final cities = customersAsync.whenOrNull(
+          data: (customers) => customers
+              .where((c) => c.city != null && c.city!.isNotEmpty)
+              .map((c) => c.city!)
+              .toSet()
+              .toList()
+            ..sort(),
+        ) ??
+        [];
+
+    // Build customer lookup map for address/city search
+    final customerMap = customersAsync.whenOrNull(
+          data: (customers) => {
+            for (final c in customers) c.id: c,
+          },
+        ) ??
+        {};
+
+    return Column(
+      children: [
+        if (!isOnline) const OfflineBanner(),
+
+        // ============ SEARCH BAR ============
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: TextField(
+            controller: _searchController,
+            onChanged: (v) => setState(() => _searchQuery = v),
+            decoration: InputDecoration(
+              hintText: 'Search by name, address, city, amount...',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Filter toggle
+                  IconButton(
+                    icon: Icon(
+                      Icons.tune_rounded,
+                      color: _hasActiveFilters
+                          ? AppTheme.primary
+                          : Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    onPressed: () {
+                      setState(
+                          () => _showAdvancedFilters = !_showAdvancedFilters);
+                    },
+                  ),
+                  if (_searchQuery.isNotEmpty)
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() => _searchQuery = '');
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // ============ TYPE FILTER CHIPS ============
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Row(
+            children: [
+              _FilterChip(
+                label: 'All',
+                selected: _typeFilter == null,
+                onTap: () => setState(() => _typeFilter = null),
+              ),
+              const SizedBox(width: 8),
+              _FilterChip(
+                label: 'Advance',
+                selected: _typeFilter == 'advance',
+                onTap: () => setState(() => _typeFilter = 'advance'),
+                activeColor: AppTheme.advance,
+              ),
+              const SizedBox(width: 8),
+              _FilterChip(
+                label: 'Debt',
+                selected: _typeFilter == 'debt',
+                onTap: () => setState(() => _typeFilter = 'debt'),
+                activeColor: AppTheme.debt,
+              ),
+              const Spacer(),
+              if (_hasActiveFilters)
+                TextButton(
+                  onPressed: _clearAllFilters,
+                  child: const Text('Clear all'),
+                ),
+            ],
+          ),
+        ),
+
+        // ============ ADVANCED FILTERS PANEL ============
+        if (_showAdvancedFilters)
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: Theme.of(context)
+                    .colorScheme
+                    .outlineVariant
+                    .withValues(alpha: 0.3),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Advanced Filters',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+                const SizedBox(height: 12),
+
+                // Date Range
+                InkWell(
+                  onTap: _pickDateRange,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.date_range_rounded,
+                            size: 20,
+                            color: _dateRange != null
+                                ? AppTheme.primary
+                                : Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _dateRange != null
+                                ? '${DateFormat('dd MMM yy').format(_dateRange!.start)} — ${DateFormat('dd MMM yy').format(_dateRange!.end)}'
+                                : 'Filter by date range',
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(
+                                  color: _dateRange != null
+                                      ? null
+                                      : Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                ),
+                          ),
+                        ),
+                        if (_dateRange != null)
+                          GestureDetector(
+                            onTap: () =>
+                                setState(() => _dateRange = null),
+                            child: Icon(Icons.close_rounded,
+                                size: 18,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+
+                // City filter dropdown
+                if (cities.isNotEmpty)
+                  DropdownButtonFormField<String>(
+                    value: _cityFilter,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: 'City / Village',
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 12),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                      filled: true,
+                      fillColor: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerHigh,
+                      prefixIcon: Icon(Icons.location_on_outlined,
+                          size: 20,
+                          color: _cityFilter != null
+                              ? AppTheme.primary
+                              : Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant),
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: null,
+                        child: Text('All cities'),
+                      ),
+                      ...cities.map((city) => DropdownMenuItem(
+                            value: city,
+                            child: Text(city),
+                          )),
+                    ],
+                    onChanged: (v) => setState(() => _cityFilter = v),
+                  ),
+                const SizedBox(height: 16),
+
+                // Group by Customer Toggle
+                InkWell(
+                  onTap: () => setState(() => _groupByCustomer = !_groupByCustomer),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.people_alt_rounded,
+                                size: 20,
+                                color: _groupByCustomer
+                                    ? AppTheme.primary
+                                    : Theme.of(context).colorScheme.onSurfaceVariant),
+                            const SizedBox(width: 10),
+                            Text(
+                              'Group by Customer',
+                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                    color: _groupByCustomer
+                                        ? AppTheme.primary
+                                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                                    fontWeight: _groupByCustomer ? FontWeight.w600 : null,
+                                  ),
+                            ),
+                          ],
+                        ),
+                        Switch(
+                          value: _groupByCustomer,
+                          onChanged: (v) => setState(() => _groupByCustomer = v),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+        // ============ ACTIVE FILTER PILLS ============
+        if (_hasActiveFilters && !_showAdvancedFilters)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  if (_dateRange != null)
+                    _ActiveFilterPill(
+                      label:
+                          '${DateFormat('dd/MM').format(_dateRange!.start)} - ${DateFormat('dd/MM').format(_dateRange!.end)}',
+                      icon: Icons.date_range_rounded,
+                      onRemove: () =>
+                          setState(() => _dateRange = null),
+                    ),
+                  if (_cityFilter != null) ...[
+                    if (_dateRange != null) const SizedBox(width: 8),
+                    _ActiveFilterPill(
+                      label: _cityFilter!,
+                      icon: Icons.location_on_outlined,
+                      onRemove: () =>
+                          setState(() => _cityFilter = null),
+                    ),
+                  ],
+                  if (_groupByCustomer) ...[
+                    if (_dateRange != null || _cityFilter != null)
+                      const SizedBox(width: 8),
+                    _ActiveFilterPill(
+                      label: 'Grouped',
+                      icon: Icons.people_alt_rounded,
+                      onRemove: () => setState(() => _groupByCustomer = false),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+
+        // ============ TRANSACTIONS LIST ============
+        Expanded(
+          child: transactionsAsync.when(
+            data: (transactions) {
+              var filtered = transactions;
+
+              // Type filter
+              if (_typeFilter != null) {
+                filtered = filtered
+                    .where((t) => t.type == _typeFilter)
+                    .toList();
+              }
+
+              // Date range filter
+              if (_dateRange != null) {
+                filtered = filtered.where((t) {
+                  return !t.date.isBefore(_dateRange!.start) &&
+                      t.date.isBefore(
+                          _dateRange!.end.add(const Duration(days: 1)));
+                }).toList();
+              }
+
+              // City filter — need to match customer's city
+              if (_cityFilter != null) {
+                filtered = filtered.where((t) {
+                  final customer = customerMap[t.customerId];
+                  return customer?.city?.toLowerCase() ==
+                      _cityFilter!.toLowerCase();
+                }).toList();
+              }
+
+              // Text search — match name, address, city, note, amount, date
+              if (_searchQuery.isNotEmpty) {
+                final q = _searchQuery.toLowerCase();
+                filtered = filtered.where((t) {
+                  // Name match
+                  if (t.customerName?.toLowerCase().contains(q) ?? false) {
+                    return true;
+                  }
+                  // Note match
+                  if (t.note?.toLowerCase().contains(q) ?? false) {
+                    return true;
+                  }
+                  // Amount match
+                  if (t.amount.toStringAsFixed(0).contains(q) ||
+                      t.amount.toStringAsFixed(2).contains(q)) {
+                    return true;
+                  }
+                  // Date match (e.g. "March", "15 Mar", "2026")
+                  final dateStr =
+                      DateFormat('dd MMMM yyyy').format(t.date).toLowerCase();
+                  if (dateStr.contains(q)) return true;
+
+                  // Customer address/city match
+                  final customer = customerMap[t.customerId];
+                  if (customer != null) {
+                    if (customer.address?.toLowerCase().contains(q) ?? false) {
+                      return true;
+                    }
+                    if (customer.city?.toLowerCase().contains(q) ?? false) {
+                      return true;
+                    }
+                    if (customer.phone?.contains(q) ?? false) return true;
+                  }
+
+                  return false;
+                }).toList();
+              }
+
+              if (filtered.isEmpty) {
+                return EmptyState(
+                  icon: Icons.receipt_long_rounded,
+                  title: _hasActiveFilters || _searchQuery.isNotEmpty
+                      ? 'No entries found'
+                      : 'No entries yet',
+                  subtitle: _hasActiveFilters || _searchQuery.isNotEmpty
+                      ? 'Try adjusting your search or filters'
+                      : 'Tap + to add your first entry',
+                  action: _hasActiveFilters || _searchQuery.isNotEmpty
+                      ? TextButton(
+                          onPressed: _clearAllFilters,
+                          child: const Text('Clear filters'),
+                        )
+                      : null,
+                );
+              }
+
+              return RefreshIndicator(
+                onRefresh: () async {
+                  ref.invalidate(transactionListProvider);
+                  ref.invalidate(customerListProvider);
+                },
+                child: Column(
+                  children: [
+                    // Results count
+                    Padding(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+                      child: Row(
+                        children: [
+                          Text(
+                            '${filtered.length} ${filtered.length == 1 ? 'entry' : 'entries'}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelMedium
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                          ),
+                          if (_hasActiveFilters || _searchQuery.isNotEmpty)
+                            Text(
+                              ' (filtered)',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelMedium
+                                  ?.copyWith(
+                                    color: AppTheme.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: _groupByCustomer
+                          ? _buildGroupedList(filtered, customerMap)
+                          : ListView.builder(
+                              padding: const EdgeInsets.only(top: 4, bottom: 100),
+                              itemCount: filtered.length,
+                              itemBuilder: (context, index) {
+                                final tx = filtered[index];
+                                return TransactionCard(
+                                  transaction: tx,
+                                  onTap: () => context.push('/transaction/${tx.id}'),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              );
+            },
+            loading: () =>
+                const Center(child: CircularProgressIndicator()),
+            error: (e, _) => Center(child: Text('Error: $e')),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildGroupedList(List<Transaction> filtered, Map<String, Customer> customerMap) {
+    // Group transactions by customerId
+    final grouped = <String, List<Transaction>>{};
+    for (final tx in filtered) {
+      grouped.putIfAbsent(tx.customerId, () => []).add(tx);
+    }
+
+    final sortedKeys = grouped.keys.toList()
+      ..sort((a, b) {
+        final nameA = customerMap[a]?.name ?? 'Unknown';
+        final nameB = customerMap[b]?.name ?? 'Unknown';
+        return nameA.toLowerCase().compareTo(nameB.toLowerCase());
+      });
+
+    return ListView.builder(
+      padding: const EdgeInsets.only(top: 4, bottom: 100),
+      itemCount: sortedKeys.length,
+      itemBuilder: (context, index) {
+        final customerId = sortedKeys[index];
+        final customer = customerMap[customerId];
+        final txList = grouped[customerId]!;
+        
+        // Sort transactions within group by date descending
+        txList.sort((a, b) => b.date.compareTo(a.date));
+
+        return Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            initiallyExpanded: true,
+            tilePadding: const EdgeInsets.symmetric(horizontal: 20),
+            title: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [AppTheme.primaryDark, AppTheme.primary],
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Center(
+                    child: Text(
+                      (customer?.name.isNotEmpty ?? false)
+                          ? customer!.name[0].toUpperCase()
+                          : '?',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        customer?.name ?? 'Unknown Customer',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                      Text(
+                        '${txList.length} ${txList.length == 1 ? 'entry' : 'entries'}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            children: txList
+                .map((tx) => Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: TransactionCard(
+                        transaction: tx,
+                        onTap: () => context.push('/transaction/${tx.id}'),
+                      ),
+                    ))
+                .toList(),
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ============ FILTER CHIP ============
+
+class _FilterChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final Color? activeColor;
+
+  const _FilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.activeColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = activeColor ?? Theme.of(context).colorScheme.primary;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? color.withValues(alpha: 0.12) : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected
+                ? color
+                : Theme.of(context)
+                    .colorScheme
+                    .outlineVariant
+                    .withValues(alpha: 0.5),
+          ),
+        ),
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: selected
+                    ? color
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              ),
+        ),
+      ),
+    );
+  }
+}
+
+// ============ ACTIVE FILTER PILL ============
+
+class _ActiveFilterPill extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final VoidCallback onRemove;
+
+  const _ActiveFilterPill({
+    required this.label,
+    required this.icon,
+    required this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppTheme.primary.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: AppTheme.primary.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: AppTheme.primary),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: AppTheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+          ),
+          const SizedBox(width: 4),
+          GestureDetector(
+            onTap: onRemove,
+            child: Icon(Icons.close_rounded,
+                size: 14, color: AppTheme.primary),
+          ),
+        ],
+      ),
+    );
+  }
+}
