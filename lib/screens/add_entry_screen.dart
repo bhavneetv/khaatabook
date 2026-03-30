@@ -55,6 +55,21 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
     _loadData();
   }
 
+  void _syncSelectedCustomerWithList() {
+    if (_selectedCustomer == null) return;
+
+    final selectedId = _selectedCustomer!.id;
+    final index = _customers.indexWhere((c) => c.id == selectedId);
+
+    if (index >= 0) {
+      _selectedCustomer = _customers[index];
+      return;
+    }
+
+    // Keep dropdown value valid even if customer list is stale.
+    _customers = [_selectedCustomer!, ..._customers];
+  }
+
   Future<void> _loadData() async {
     _customers = await CustomerService.getCustomers();
 
@@ -94,6 +109,8 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
         _cityController.text = customer.city ?? '';
       }
     }
+
+    _syncSelectedCustomerWithList();
 
     if (mounted) setState(() {});
   }
@@ -501,7 +518,9 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
                       ),
                 ),
                 const Spacer(),
-                if (_customers.isNotEmpty && !_isEditing)
+                if (_customers.isNotEmpty &&
+                    !_isEditing &&
+                    widget.customerId == null)
                   TextButton(
                     onPressed: () {
                       setState(() {
@@ -522,30 +541,50 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
             ),
             const SizedBox(height: 8),
 
-            if (!_isNewCustomer && !_isEditing) ...[
-              DropdownButtonFormField<Customer>(
-                value: _selectedCustomer,
-                decoration:
-                    const InputDecoration(hintText: 'Select customer'),
-                items: _customers
-                    .map((c) => DropdownMenuItem(
-                          value: c,
-                          child: Text(c.name),
-                        ))
-                    .toList(),
-                onChanged: (c) {
-                  setState(() {
-                    _selectedCustomer = c;
-                    if (c != null) {
-                      _nameController.text = c.name;
-                      _phoneController.text = c.phone ?? '';
-                      _addressController.text = c.address ?? '';
-                      _cityController.text = c.city ?? '';
-                    }
-                  });
+            if (widget.customerId != null &&
+                _selectedCustomer != null &&
+                !_isEditing) ...[
+              TextFormField(
+                initialValue: _selectedCustomer!.name,
+                readOnly: true,
+                decoration: const InputDecoration(
+                  labelText: 'Customer',
+                ),
+              ),
+            ] else if (!_isNewCustomer && !_isEditing) ...[
+              Builder(
+                builder: (context) {
+                  final dropdownValue = _selectedCustomer == null
+                      ? null
+                      : _customers
+                          .where((c) => c.id == _selectedCustomer!.id)
+                          .firstOrNull;
+
+                  return DropdownButtonFormField<Customer>(
+                    value: dropdownValue,
+                    decoration:
+                        const InputDecoration(hintText: 'Select customer'),
+                    items: _customers
+                        .map((c) => DropdownMenuItem(
+                              value: c,
+                              child: Text(c.name),
+                            ))
+                        .toList(),
+                    onChanged: (c) {
+                      setState(() {
+                        _selectedCustomer = c;
+                        if (c != null) {
+                          _nameController.text = c.name;
+                          _phoneController.text = c.phone ?? '';
+                          _addressController.text = c.address ?? '';
+                          _cityController.text = c.city ?? '';
+                        }
+                      });
+                    },
+                    validator: (v) =>
+                        v == null ? 'Select a customer' : null,
+                  );
                 },
-                validator: (v) =>
-                    v == null ? 'Select a customer' : null,
               ),
             ] else ...[
               TextFormField(

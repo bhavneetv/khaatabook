@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_theme.dart';
 import '../providers/transaction_provider.dart';
 import '../providers/customer_provider.dart';
@@ -20,6 +23,14 @@ class EntriesScreen extends ConsumerStatefulWidget {
 }
 
 class _EntriesScreenState extends ConsumerState<EntriesScreen> {
+  static const String _prefsSearchQueryKey = 'entries.search_query';
+  static const String _prefsTypeFilterKey = 'entries.type_filter';
+  static const String _prefsDateStartKey = 'entries.date_start_ms';
+  static const String _prefsDateEndKey = 'entries.date_end_ms';
+  static const String _prefsCityFilterKey = 'entries.city_filter';
+  static const String _prefsGroupByKey = 'entries.group_by_customer';
+  static const String _prefsCollapseAllKey = 'entries.collapse_all_groups';
+
   String _searchQuery = '';
   String? _typeFilter;
   DateTimeRange? _dateRange;
@@ -28,6 +39,14 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
 
   bool _showAdvancedFilters = false;
   bool _groupByCustomer = false;
+  bool _collapseAllGroups = false;
+  final Map<String, bool> _groupExpandedState = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreSavedFilters();
+  }
 
   @override
   void dispose() {
@@ -41,15 +60,85 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
       _typeFilter = null;
       _dateRange = null;
       _cityFilter = null;
-      _cityFilter = null;
       _groupByCustomer = false;
+      _collapseAllGroups = false;
+      _groupExpandedState.clear();
       _searchController.clear();
       _showAdvancedFilters = false;
     });
+    unawaited(_saveFilters());
   }
 
   bool get _hasActiveFilters =>
       _typeFilter != null || _dateRange != null || _cityFilter != null || _groupByCustomer;
+
+  void _setFilterState(VoidCallback updater) {
+    setState(updater);
+    unawaited(_saveFilters());
+  }
+
+  Future<void> _restoreSavedFilters() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedSearch = prefs.getString(_prefsSearchQueryKey) ?? '';
+    final savedType = prefs.getString(_prefsTypeFilterKey);
+    final savedDateStart = prefs.getInt(_prefsDateStartKey);
+    final savedDateEnd = prefs.getInt(_prefsDateEndKey);
+    final savedCity = prefs.getString(_prefsCityFilterKey);
+    final savedGroupBy = prefs.getBool(_prefsGroupByKey) ?? false;
+    final savedCollapseAll = prefs.getBool(_prefsCollapseAllKey) ?? false;
+
+    DateTimeRange? restoredRange;
+    if (savedDateStart != null && savedDateEnd != null) {
+      final start = DateTime.fromMillisecondsSinceEpoch(savedDateStart);
+      final end = DateTime.fromMillisecondsSinceEpoch(savedDateEnd);
+      if (!end.isBefore(start)) {
+        restoredRange = DateTimeRange(start: start, end: end);
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _searchQuery = savedSearch;
+      _typeFilter = savedType;
+      _dateRange = restoredRange;
+      _cityFilter = savedCity;
+      _groupByCustomer = savedGroupBy;
+      _collapseAllGroups = savedGroupBy ? savedCollapseAll : false;
+      _groupExpandedState.clear();
+      _searchController.text = savedSearch;
+    });
+  }
+
+  Future<void> _saveFilters() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    await prefs.setString(_prefsSearchQueryKey, _searchQuery);
+
+    if (_typeFilter == null) {
+      await prefs.remove(_prefsTypeFilterKey);
+    } else {
+      await prefs.setString(_prefsTypeFilterKey, _typeFilter!);
+    }
+
+    if (_dateRange == null) {
+      await prefs.remove(_prefsDateStartKey);
+      await prefs.remove(_prefsDateEndKey);
+    } else {
+      await prefs.setInt(
+          _prefsDateStartKey, _dateRange!.start.millisecondsSinceEpoch);
+      await prefs.setInt(
+          _prefsDateEndKey, _dateRange!.end.millisecondsSinceEpoch);
+    }
+
+    if (_cityFilter == null || _cityFilter!.isEmpty) {
+      await prefs.remove(_prefsCityFilterKey);
+    } else {
+      await prefs.setString(_prefsCityFilterKey, _cityFilter!);
+    }
+
+    await prefs.setBool(_prefsGroupByKey, _groupByCustomer);
+    await prefs.setBool(_prefsCollapseAllKey, _collapseAllGroups);
+  }
 
   Future<void> _pickDateRange() async {
     final now = DateTime.now();
@@ -74,7 +163,7 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
       },
     );
     if (picked != null) {
-      setState(() => _dateRange = picked);
+      _setFilterState(() => _dateRange = picked);
     }
   }
 
@@ -112,7 +201,7 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: TextField(
             controller: _searchController,
-            onChanged: (v) => setState(() => _searchQuery = v),
+            onChanged: (v) => _setFilterState(() => _searchQuery = v),
             decoration: InputDecoration(
               hintText: 'Search by name, address, city, amount...',
               prefixIcon: const Icon(Icons.search_rounded),
@@ -137,7 +226,7 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
                       icon: const Icon(Icons.close_rounded),
                       onPressed: () {
                         _searchController.clear();
-                        setState(() => _searchQuery = '');
+                        _setFilterState(() => _searchQuery = '');
                       },
                     ),
                 ],
@@ -149,34 +238,65 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
         // ============ TYPE FILTER CHIPS ============
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          child: Row(
-            children: [
-              _FilterChip(
-                label: 'All',
-                selected: _typeFilter == null,
-                onTap: () => setState(() => _typeFilter = null),
-              ),
-              const SizedBox(width: 8),
-              _FilterChip(
-                label: 'Advance',
-                selected: _typeFilter == 'advance',
-                onTap: () => setState(() => _typeFilter = 'advance'),
-                activeColor: AppTheme.advance,
-              ),
-              const SizedBox(width: 8),
-              _FilterChip(
-                label: 'Debt',
-                selected: _typeFilter == 'debt',
-                onTap: () => setState(() => _typeFilter = 'debt'),
-                activeColor: AppTheme.debt,
-              ),
-              const Spacer(),
-              if (_hasActiveFilters)
-                TextButton(
-                  onPressed: _clearAllFilters,
-                  child: const Text('Clear all'),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _FilterChip(
+                  label: 'All',
+                  selected: _typeFilter == null,
+                  onTap: () => _setFilterState(() => _typeFilter = null),
                 ),
-            ],
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: 'Advance',
+                  selected: _typeFilter == 'advance',
+                  onTap: () =>
+                      _setFilterState(() => _typeFilter = 'advance'),
+                  activeColor: AppTheme.advance,
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: 'Debt',
+                  selected: _typeFilter == 'debt',
+                  onTap: () => _setFilterState(() => _typeFilter = 'debt'),
+                  activeColor: AppTheme.debt,
+                ),
+                const SizedBox(width: 8),
+                _FilterChip(
+                  label: 'Group by',
+                  selected: _groupByCustomer,
+                  onTap: () {
+                    _setFilterState(() {
+                      final enablingGroupBy = !_groupByCustomer;
+                      _groupByCustomer = enablingGroupBy;
+                      _collapseAllGroups = enablingGroupBy;
+                      _groupExpandedState.clear();
+                    });
+                  },
+                ),
+                if (_groupByCustomer) ...[
+                  const SizedBox(width: 8),
+                  _FilterChip(
+                    label: _collapseAllGroups ? 'Expand all' : 'Collapse all',
+                    selected: _collapseAllGroups,
+                    onTap: () {
+                      _setFilterState(() {
+                        _collapseAllGroups = !_collapseAllGroups;
+                        _groupExpandedState.clear();
+                      });
+                    },
+                  ),
+                ],
+                if (_hasActiveFilters) ...[
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: _clearAllFilters,
+                    child: const Text('Clear all'),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
 
@@ -246,8 +366,7 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
                         ),
                         if (_dateRange != null)
                           GestureDetector(
-                            onTap: () =>
-                                setState(() => _dateRange = null),
+                          onTap: () => _setFilterState(() => _dateRange = null),
                             child: Icon(Icons.close_rounded,
                                 size: 18,
                                 color: Theme.of(context)
@@ -263,7 +382,7 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
                 // City filter dropdown
                 if (cities.isNotEmpty)
                   DropdownButtonFormField<String>(
-                    value: _cityFilter,
+                    initialValue: _cityFilter,
                     isExpanded: true,
                     decoration: InputDecoration(
                       labelText: 'City / Village',
@@ -295,50 +414,9 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
                             child: Text(city),
                           )),
                     ],
-                    onChanged: (v) => setState(() => _cityFilter = v),
+                    onChanged: (v) => _setFilterState(() => _cityFilter = v),
                   ),
-                const SizedBox(height: 16),
-
-                // Group by Customer Toggle
-                InkWell(
-                  onTap: () => setState(() => _groupByCustomer = !_groupByCustomer),
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.people_alt_rounded,
-                                size: 20,
-                                color: _groupByCustomer
-                                    ? AppTheme.primary
-                                    : Theme.of(context).colorScheme.onSurfaceVariant),
-                            const SizedBox(width: 10),
-                            Text(
-                              'Group by Customer',
-                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                    color: _groupByCustomer
-                                        ? AppTheme.primary
-                                        : Theme.of(context).colorScheme.onSurfaceVariant,
-                                    fontWeight: _groupByCustomer ? FontWeight.w600 : null,
-                                  ),
-                            ),
-                          ],
-                        ),
-                        Switch(
-                          value: _groupByCustomer,
-                          onChanged: (v) => setState(() => _groupByCustomer = v),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                const SizedBox(height: 4),
               ],
             ),
           ),
@@ -356,16 +434,14 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
                       label:
                           '${DateFormat('dd/MM').format(_dateRange!.start)} - ${DateFormat('dd/MM').format(_dateRange!.end)}',
                       icon: Icons.date_range_rounded,
-                      onRemove: () =>
-                          setState(() => _dateRange = null),
+                      onRemove: () => _setFilterState(() => _dateRange = null),
                     ),
                   if (_cityFilter != null) ...[
                     if (_dateRange != null) const SizedBox(width: 8),
                     _ActiveFilterPill(
                       label: _cityFilter!,
                       icon: Icons.location_on_outlined,
-                      onRemove: () =>
-                          setState(() => _cityFilter = null),
+                      onRemove: () => _setFilterState(() => _cityFilter = null),
                     ),
                   ],
                   if (_groupByCustomer) ...[
@@ -374,7 +450,13 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
                     _ActiveFilterPill(
                       label: 'Grouped',
                       icon: Icons.people_alt_rounded,
-                      onRemove: () => setState(() => _groupByCustomer = false),
+                      onRemove: () {
+                        _setFilterState(() {
+                          _groupByCustomer = false;
+                          _collapseAllGroups = false;
+                          _groupExpandedState.clear();
+                        });
+                      },
                     ),
                   ],
                 ],
@@ -537,6 +619,9 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
 
   Widget _buildGroupedList(List<Transaction> filtered, Map<String, Customer> customerMap) {
     // Group transactions by customerId
+    final moneyFormat =
+        NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
+
     final grouped = <String, List<Transaction>>{};
     for (final tx in filtered) {
       grouped.putIfAbsent(tx.customerId, () => []).add(tx);
@@ -556,69 +641,168 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
         final customerId = sortedKeys[index];
         final customer = customerMap[customerId];
         final txList = grouped[customerId]!;
+        final isExpanded =
+            _groupExpandedState[customerId] ?? !_collapseAllGroups;
+        final totalAdvance = txList
+          .where((t) => t.isAdvance)
+          .fold<double>(0, (sum, t) => sum + t.amount);
+        final totalDebt = txList
+          .where((t) => t.isDebt)
+          .fold<double>(0, (sum, t) => sum + t.amount);
+        final net = totalAdvance - totalDebt;
+        final netLabel = net > 0
+          ? '${moneyFormat.format(net)} Advance'
+          : net < 0
+            ? '${moneyFormat.format(net.abs())} Debt'
+            : 'Settled';
+        final netColor =
+          net >= 0 ? AppTheme.advance : AppTheme.debt;
         
         // Sort transactions within group by date descending
         txList.sort((a, b) => b.date.compareTo(a.date));
 
-        return Theme(
-          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-          child: ExpansionTile(
-            initiallyExpanded: true,
-            tilePadding: const EdgeInsets.symmetric(horizontal: 20),
-            title: Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [AppTheme.primaryDark, AppTheme.primary],
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Center(
-                    child: Text(
-                      (customer?.name.isNotEmpty ?? false)
-                          ? customer!.name[0].toUpperCase()
-                          : '?',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
+        return Container(
+          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            children: [
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [AppTheme.primaryDark, AppTheme.primary],
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Center(
+                        child: Text(
+                          (customer?.name.isNotEmpty ?? false)
+                              ? customer!.name[0].toUpperCase()
+                              : '?',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        customer?.name ?? 'Unknown Customer',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkWell(
+                            onTap: customer != null
+                                ? () => context.push('/customer/$customerId')
+                                : null,
+                            borderRadius: BorderRadius.circular(6),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 2, vertical: 1),
+                              child: Text(
+                                customer?.name ?? 'Unknown Customer',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: customer != null
+                                          ? AppTheme.primary
+                                          : null,
+                                    ),
+                              ),
                             ),
+                          ),
+                          Text(
+                            '${txList.length} ${txList.length == 1 ? 'entry' : 'entries'}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        '${txList.length} ${txList.length == 1 ? 'entry' : 'entries'}',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(context).colorScheme.onSurfaceVariant,
-                            ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          netLabel,
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelLarge
+                              ?.copyWith(
+                                color: netColor,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                        Text(
+                          'A ${moneyFormat.format(totalAdvance)} · D ${moneyFormat.format(totalDebt)}',
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelSmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      onPressed: () {
+                        setState(() {
+                          _groupExpandedState[customerId] = !isExpanded;
+                        });
+                      },
+                      icon: Icon(
+                        isExpanded
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
-                    ],
-                  ),
+                      tooltip: isExpanded
+                          ? 'Hide transactions'
+                          : 'Show transactions',
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            children: txList
-                .map((tx) => Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: TransactionCard(
-                        transaction: tx,
-                        onTap: () => context.push('/transaction/${tx.id}'),
-                      ),
-                    ))
-                .toList(),
+              ),
+              AnimatedCrossFade(
+                firstChild: const SizedBox.shrink(),
+                secondChild: Column(
+                  children: txList
+                      .map((tx) => Padding(
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 8),
+                            child: TransactionCard(
+                              transaction: tx,
+                              onTap: () => context.push('/transaction/${tx.id}'),
+                            ),
+                          ))
+                      .toList(),
+                ),
+                crossFadeState: isExpanded
+                    ? CrossFadeState.showSecond
+                    : CrossFadeState.showFirst,
+                duration: const Duration(milliseconds: 200),
+              ),
+            ],
           ),
         );
       },

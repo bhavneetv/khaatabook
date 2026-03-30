@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+
 import 'dashboard_screen.dart';
 import 'entries_screen.dart';
 import 'settings_screen.dart';
@@ -17,66 +18,78 @@ class _HomeScreenState extends State<HomeScreen> {
   final _screens = const [
     DashboardScreen(),
     EntriesScreen(),
-    SizedBox(), // Placeholder for FAB action
     SettingsScreen(),
   ];
 
   final _titles = const [
     'Dashboard',
     'Entries',
-    '',
     'Settings',
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: _currentIndex != 2
-          ? AppBar(
-              title: Text(_titles[_currentIndex]),
-              automaticallyImplyLeading: false,
-            )
-          : null,
+      appBar: AppBar(
+        title: Text(_titles[_currentIndex]),
+        automaticallyImplyLeading: false,
+      ),
       body: IndexedStack(
         index: _currentIndex,
         children: _screens,
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: () => context.push('/add-entry'),
+        tooltip: 'New entry',
         child: const Icon(Icons.add_rounded, size: 28),
       ),
-      floatingActionButtonLocation:
-          FloatingActionButtonLocation.centerDocked,
-      bottomNavigationBar: BottomAppBar(
-        shape: const CircularNotchedRectangle(),
-        notchMargin: 8,
-        color: Theme.of(context).colorScheme.surfaceContainerLowest,
-        elevation: 0,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            _NavItem(
-              icon: Icons.dashboard_rounded,
-              label: 'Dashboard',
-              selected: _currentIndex == 0,
-              onTap: () => setState(() => _currentIndex = 0),
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+      bottomNavigationBar: Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.1),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
             ),
-            _NavItem(
-              icon: Icons.receipt_long_rounded,
-              label: 'Entries',
-              selected: _currentIndex == 1,
-              onTap: () => setState(() => _currentIndex = 1),
-            ),
-            const SizedBox(width: 48), // Space for FAB
-            _NavItem(
-              icon: Icons.settings_rounded,
-              label: 'Settings',
-              selected: _currentIndex == 3,
-              onTap: () => setState(() => _currentIndex = 3),
-            ),
-            // Invisible spacer for symmetry
-            const SizedBox(width: 48),
           ],
+        ),
+        child: SafeArea(
+          top: false,
+          child: Row(
+            children: [
+              Expanded(
+                child: _NavItem(
+                  icon: Icons.dashboard_rounded,
+                  label: 'Dashboard',
+                  selected: _currentIndex == 0,
+                  onTap: () => setState(() => _currentIndex = 0),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _NavItem(
+                  icon: Icons.receipt_long_rounded,
+                  label: 'Entries',
+                  selected: _currentIndex == 1,
+                  onTap: () => setState(() => _currentIndex = 1),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _NavItem(
+                  icon: Icons.settings_rounded,
+                  label: 'Settings',
+                  selected: _currentIndex == 2,
+                  onTap: () => setState(() => _currentIndex = 2),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -98,37 +111,37 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              color: selected
-                  ? Theme.of(context).colorScheme.primary
-                  : Theme.of(context).colorScheme.onSurfaceVariant,
-              size: 22,
-            ),
-            const SizedBox(height: 1),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: selected
-                        ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight:
-                        selected ? FontWeight.w600 : FontWeight.w400,
-                    height: 1,
-                  ),
-              maxLines: 1,
-              overflow: TextOverflow.fade,
-              softWrap: false,
-            ),
-          ],
+    final primary = Theme.of(context).colorScheme.primary;
+    final onSurfaceVariant = Theme.of(context).colorScheme.onSurfaceVariant;
+
+    return Material(
+      color: selected ? primary.withValues(alpha: 0.12) : Colors.transparent,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                color: selected ? primary : onSurfaceVariant,
+                size: 22,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: selected ? primary : onSurfaceVariant,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
       ),
     );

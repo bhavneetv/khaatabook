@@ -8,6 +8,8 @@ import 'dart:io';
 import '../config/app_theme.dart';
 import '../providers/theme_provider.dart';
 import '../providers/connectivity_provider.dart';
+import '../providers/customer_provider.dart';
+import '../providers/transaction_provider.dart';
 import '../services/auth_service.dart';
 import '../services/sync_service.dart';
 import '../services/transaction_service.dart';
@@ -20,7 +22,20 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeProvider);
     final isOnline = ref.watch(isOnlineProvider);
+    final transactionsAsync = ref.watch(transactionListProvider);
+    final customersAsync = ref.watch(customerListProvider);
     final isDark = themeMode == ThemeMode.dark;
+
+    final unsyncedTxCount = transactionsAsync.whenOrNull(
+        data: (txs) => txs.where((t) => !t.isSynced).length,
+      ) ??
+      0;
+    final unsyncedCustomerCount = customersAsync.whenOrNull(
+        data: (customers) =>
+          customers.where((c) => !c.isSynced).length,
+      ) ??
+      0;
+    final pendingSyncCount = unsyncedTxCount + unsyncedCustomerCount;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -125,7 +140,7 @@ class SettingsScreen extends ConsumerWidget {
             value: isDark,
             onChanged: (_) =>
                 ref.read(themeProvider.notifier).toggleTheme(),
-            activeColor: AppTheme.primary,
+            activeThumbColor: AppTheme.primary,
           ),
           onTap: () =>
               ref.read(themeProvider.notifier).toggleTheme(),
@@ -136,28 +151,65 @@ class SettingsScreen extends ConsumerWidget {
         // Data
         _SectionTitle(title: 'Data & Backup'),
         const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: FilledButton.icon(
+            onPressed: () async {
+              if (!isOnline) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('You are offline. Connect to sync data.'),
+                  ),
+                );
+                return;
+              }
+
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    pendingSyncCount > 0
+                        ? 'Syncing $pendingSyncCount pending item(s)...'
+                        : 'Syncing latest data...',
+                  ),
+                ),
+              );
+
+              await SyncService().syncAll();
+              ref.invalidate(transactionListProvider);
+              ref.invalidate(customerListProvider);
+
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Sync complete!'),
+                  backgroundColor: AppTheme.advance,
+                ),
+              );
+            },
+            icon: const Icon(Icons.sync_rounded),
+            label: Text(
+              pendingSyncCount > 0
+                  ? 'Sync Now ($pendingSyncCount pending)'
+                  : 'Sync Now',
+            ),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
         _SettingsTile(
           icon: Icons.sync_rounded,
-          title: 'Sync Now',
-          subtitle: isOnline
-              ? 'Push pending changes to cloud'
-              : 'Go online to sync',
-          onTap: isOnline
-              ? () async {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Syncing...')),
-                  );
-                  await SyncService().syncAll();
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Sync complete!'),
-                        backgroundColor: AppTheme.advance,
-                      ),
-                    );
-                  }
-                }
-              : null,
+          title: 'Sync Status',
+          subtitle: pendingSyncCount > 0
+              ? '$pendingSyncCount item(s) waiting to sync'
+              : (isOnline
+                  ? 'All data is synced'
+                  : 'Offline - changes will sync later'),
+          onTap: null,
         ),
         const SizedBox(height: 2),
         _SettingsTile(

@@ -7,6 +7,7 @@ import '../config/app_theme.dart';
 import '../providers/transaction_provider.dart';
 import '../providers/customer_provider.dart';
 import '../providers/connectivity_provider.dart';
+import '../services/sync_service.dart';
 import '../widgets/balance_card.dart';
 import '../widgets/transaction_card.dart';
 import '../widgets/customer_tile.dart';
@@ -24,6 +25,17 @@ class DashboardScreen extends ConsumerWidget {
     final weeklyAsync = ref.watch(weeklyChartDataProvider);
     final isOnline = ref.watch(isOnlineProvider);
 
+    final unsyncedTxCount = transactionsAsync.whenOrNull(
+        data: (txs) => txs.where((t) => !t.isSynced).length,
+      ) ??
+      0;
+    final unsyncedCustomerCount = customersAsync.whenOrNull(
+        data: (customers) =>
+          customers.where((c) => !c.isSynced).length,
+      ) ??
+      0;
+    final pendingSyncCount = unsyncedTxCount + unsyncedCustomerCount;
+
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(transactionListProvider);
@@ -36,6 +48,58 @@ class DashboardScreen extends ConsumerWidget {
         children: [
           if (!isOnline) const OfflineBanner(),
           const SizedBox(height: 16),
+
+          if (pendingSyncCount > 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: FilledButton.icon(
+                onPressed: () async {
+                  if (!isOnline) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content:
+                            Text('You are offline. Connect to sync data.'),
+                      ),
+                    );
+                    return;
+                  }
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Syncing $pendingSyncCount pending item(s)...',
+                      ),
+                    ),
+                  );
+
+                  await SyncService().syncAll();
+                  ref.invalidate(transactionListProvider);
+                  ref.invalidate(customerListProvider);
+                  ref.invalidate(balanceSummaryProvider);
+                  ref.invalidate(weeklyChartDataProvider);
+
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Sync completed'),
+                      backgroundColor: AppTheme.advance,
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.sync_rounded),
+                label: Text('Sync Pending Data ($pendingSyncCount)'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.amber.shade700,
+                  foregroundColor: Colors.black,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          if (pendingSyncCount > 0) const SizedBox(height: 14),
 
           // Greeting
           Padding(
