@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,7 +11,9 @@ import '../models/customer.dart';
 import '../models/transaction.dart';
 import '../providers/customer_provider.dart';
 import '../providers/transaction_provider.dart';
+import '../services/connectivity_service.dart';
 import '../services/customer_service.dart';
+import '../services/haptic_service.dart';
 import '../services/transaction_service.dart';
 
 class AddEntryScreen extends ConsumerStatefulWidget {
@@ -43,6 +46,7 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
   Customer? _selectedCustomer;
   Transaction? _existingTransaction;
   List<Customer> _customers = [];
+  List<Customer> _nameSuggestions = [];
   bool _isNewCustomer = true;
 
   // Invoice state
@@ -68,6 +72,45 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
 
     // Keep dropdown value valid even if customer list is stale.
     _customers = [_selectedCustomer!, ..._customers];
+  }
+
+  void _fillCustomerFields(Customer customer, {bool markAsExisting = true}) {
+    _selectedCustomer = customer;
+    _nameController.text = customer.name;
+    _phoneController.text = customer.phone ?? '';
+    _addressController.text = customer.address ?? '';
+    _cityController.text = customer.city ?? '';
+    if (markAsExisting) {
+      _isNewCustomer = false;
+    }
+  }
+
+  void _updateNameSuggestions(String query) {
+    final normalized = query.trim().toLowerCase();
+    if (normalized.isEmpty) {
+      _nameSuggestions = [];
+      return;
+    }
+
+    final startsWith = _customers
+        .where((c) => c.name.toLowerCase().startsWith(normalized))
+        .toList();
+    final contains = _customers
+        .where((c) =>
+            !c.name.toLowerCase().startsWith(normalized) &&
+            c.name.toLowerCase().contains(normalized))
+        .toList();
+
+    _nameSuggestions = [...startsWith, ...contains].take(6).toList();
+  }
+
+  String _customerMeta(Customer customer) {
+    final city = (customer.city ?? '').trim();
+    final phone = (customer.phone ?? '').trim();
+    if (city.isNotEmpty && phone.isNotEmpty) return '$city • $phone';
+    if (city.isNotEmpty) return city;
+    if (phone.isNotEmpty) return phone;
+    return 'No phone/city';
   }
 
   Future<void> _loadData() async {
@@ -134,10 +177,12 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
       lastDate: DateTime.now().add(const Duration(days: 1)),
     );
     if (picked != null) {
+      if (!mounted) return;
       final time = await showTimePicker(
         context: context,
         initialTime: TimeOfDay.fromDateTime(_date),
       );
+      if (!mounted) return;
       setState(() {
         _date = DateTime(
           picked.year,
@@ -346,12 +391,43 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
+    final isOnlineAtSave = ConnectivityService().isOnline;
+
     setState(() => _isLoading = true);
 
     try {
       String customerId;
 
       if (_isNewCustomer || _selectedCustomer == null) {
+        final duplicate = await CustomerService.findDuplicateForNewEntry(
+          name: _nameController.text.trim(),
+          phone: _phoneController.text.trim().isEmpty
+              ? null
+              : _phoneController.text.trim(),
+          address: _addressController.text.trim().isEmpty
+              ? null
+              : _addressController.text.trim(),
+        );
+
+        if (duplicate != null) {
+          if (mounted) {
+            setState(() {
+              _fillCustomerFields(duplicate);
+              _nameSuggestions = [];
+            });
+
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Customer already saved. Select existing (${_customerMeta(duplicate)}).',
+                ),
+                backgroundColor: Colors.orange,
+              ),
+            );
+          }
+          return;
+        }
+
         final customer = await ref
             .read(customerListProvider.notifier)
             .addCustomer(
@@ -405,10 +481,21 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
       }
 
       if (mounted) {
+        if (isOnlineAtSave) {
+          unawaited(HapticService.light());
+        } else {
+          unawaited(HapticService.heavy());
+        }
+
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(_isEditing ? 'Entry updated!' : 'Entry added!'),
-            backgroundColor: AppTheme.advance,
+            content: Text(isOnlineAtSave
+                ? (_isEditing ? 'Entry updated!' : 'Entry added!')
+                : (_isEditing
+                    ? 'Entry updated offline. Will sync when online.'
+                    : 'Entry added offline. Will sync when online.')),
+            backgroundColor:
+                isOnlineAtSave ? AppTheme.advance : Colors.orange,
           ),
         );
         context.pop();
@@ -527,6 +614,7 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
                         _isNewCustomer = !_isNewCustomer;
                         if (_isNewCustomer) {
                           _selectedCustomer = null;
+                          _nameSuggestions = [];
                           _nameController.clear();
                           _phoneController.clear();
                           _addressController.clear();
@@ -561,23 +649,24 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
                           .firstOrNull;
 
                   return DropdownButtonFormField<Customer>(
-                    value: dropdownValue,
+                    initialValue: dropdownValue,
+                    isExpanded: true,
                     decoration:
                         const InputDecoration(hintText: 'Select customer'),
                     items: _customers
                         .map((c) => DropdownMenuItem(
                               value: c,
-                              child: Text(c.name),
+                              child: Text(
+                                '${c.name} • ${_customerMeta(c)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ))
                         .toList(),
                     onChanged: (c) {
                       setState(() {
-                        _selectedCustomer = c;
                         if (c != null) {
-                          _nameController.text = c.name;
-                          _phoneController.text = c.phone ?? '';
-                          _addressController.text = c.address ?? '';
-                          _cityController.text = c.city ?? '';
+                          _fillCustomerFields(c);
                         }
                       });
                     },
@@ -586,16 +675,101 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
                   );
                 },
               ),
+              if (_selectedCustomer != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: 16,
+                        color: Theme.of(context)
+                            .colorScheme
+                            .onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _customerMeta(_selectedCustomer!),
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelSmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ] else ...[
               TextFormField(
                 controller: _nameController,
                 decoration:
                     const InputDecoration(labelText: 'Customer Name'),
                 textInputAction: TextInputAction.next,
+                onChanged: (value) {
+                  setState(() {
+                    _updateNameSuggestions(value);
+                  });
+                },
                 validator: (v) => v == null || v.trim().isEmpty
                     ? 'Enter customer name'
                     : null,
               ),
+              if (_nameSuggestions.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .outlineVariant
+                          .withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Column(
+                    children: _nameSuggestions
+                        .map(
+                          (customer) => ListTile(
+                            dense: true,
+                            leading: const Icon(
+                              Icons.person_outline_rounded,
+                              size: 18,
+                            ),
+                            title: Text(customer.name),
+                            subtitle: Text(_customerMeta(customer)),
+                            trailing: const Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              size: 14,
+                            ),
+                            onTap: () {
+                              setState(() {
+                                _fillCustomerFields(customer);
+                                _nameSuggestions = [];
+                              });
+                            },
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               TextFormField(
                 controller: _phoneController,
@@ -755,7 +929,8 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
                       await ref
                           .read(transactionListProvider.notifier)
                           .deleteTransaction(_existingTransaction!.id);
-                      if (mounted) context.pop();
+                      if (!context.mounted) return;
+                      context.pop();
                     }
                   },
                   style: OutlinedButton.styleFrom(

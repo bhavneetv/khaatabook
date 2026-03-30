@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -8,6 +10,7 @@ import 'config/app_theme.dart';
 import 'config/app_routes.dart';
 import 'providers/theme_provider.dart';
 import 'services/connectivity_service.dart';
+import 'services/google_drive_backup_service.dart';
 import 'services/sync_service.dart';
 
 void main() async {
@@ -34,6 +37,9 @@ void main() async {
 
   // Initialize sync service
   SyncService().initialize();
+
+  // Run auto backup check if user enabled schedule and Drive is linked.
+  unawaited(GoogleDriveBackupService().runScheduledBackupIfDue());
 
   runApp(
     const ProviderScope(

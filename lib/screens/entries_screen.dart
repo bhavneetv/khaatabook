@@ -9,6 +9,7 @@ import '../config/app_theme.dart';
 import '../providers/transaction_provider.dart';
 import '../providers/customer_provider.dart';
 import '../providers/connectivity_provider.dart';
+import '../services/haptic_service.dart';
 import '../widgets/transaction_card.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/offline_banner.dart';
@@ -553,6 +554,7 @@ class _EntriesScreenState extends ConsumerState<EntriesScreen> {
 
               return RefreshIndicator(
                 onRefresh: () async {
+                  await HapticService.medium();
                   ref.invalidate(transactionListProvider);
                   ref.invalidate(customerListProvider);
                 },

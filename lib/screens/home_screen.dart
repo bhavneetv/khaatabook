@@ -44,51 +44,54 @@ class _HomeScreenState extends State<HomeScreen> {
         child: const Icon(Icons.add_rounded, size: 28),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-      bottomNavigationBar: Container(
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.1),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
+      bottomNavigationBar: ColoredBox(
+        color: Theme.of(context).colorScheme.surface,
         child: SafeArea(
           top: false,
-          child: Row(
-            children: [
-              Expanded(
-                child: _NavItem(
-                  icon: Icons.dashboard_rounded,
-                  label: 'Dashboard',
-                  selected: _currentIndex == 0,
-                  onTap: () => setState(() => _currentIndex = 0),
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.1),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _NavItem(
-                  icon: Icons.receipt_long_rounded,
-                  label: 'Entries',
-                  selected: _currentIndex == 1,
-                  onTap: () => setState(() => _currentIndex = 1),
+              ],
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _NavItem(
+                    icon: Icons.dashboard_rounded,
+                    label: 'Dashboard',
+                    selected: _currentIndex == 0,
+                    onTap: () => setState(() => _currentIndex = 0),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _NavItem(
-                  icon: Icons.settings_rounded,
-                  label: 'Settings',
-                  selected: _currentIndex == 2,
-                  onTap: () => setState(() => _currentIndex = 2),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _NavItem(
+                    icon: Icons.receipt_long_rounded,
+                    label: 'Entries',
+                    selected: _currentIndex == 1,
+                    onTap: () => setState(() => _currentIndex = 1),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _NavItem(
+                    icon: Icons.settings_rounded,
+                    label: 'Settings',
+                    selected: _currentIndex == 2,
+                    onTap: () => setState(() => _currentIndex = 2),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

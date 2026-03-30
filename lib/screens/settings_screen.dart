@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'dart:io';
@@ -9,8 +11,10 @@ import '../config/app_theme.dart';
 import '../providers/theme_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/customer_provider.dart';
+import '../providers/drive_backup_provider.dart';
 import '../providers/transaction_provider.dart';
 import '../services/auth_service.dart';
+import '../services/google_drive_backup_service.dart';
 import '../services/sync_service.dart';
 import '../services/transaction_service.dart';
 import '../services/customer_service.dart';
@@ -25,6 +29,7 @@ class SettingsScreen extends ConsumerWidget {
     final transactionsAsync = ref.watch(transactionListProvider);
     final customersAsync = ref.watch(customerListProvider);
     final isDark = themeMode == ThemeMode.dark;
+    final backupStatusAsync = ref.watch(driveBackupStatusProvider);
 
     final unsyncedTxCount = transactionsAsync.whenOrNull(
         data: (txs) => txs.where((t) => !t.isSynced).length,
@@ -210,6 +215,254 @@ class SettingsScreen extends ConsumerWidget {
                   ? 'All data is synced'
                   : 'Offline - changes will sync later'),
           onTap: null,
+        ),
+        const SizedBox(height: 10),
+        backupStatusAsync.when(
+          loading: () => const _SettingsTile(
+            icon: Icons.cloud_sync_rounded,
+            title: 'Google Drive Backup',
+            subtitle: 'Loading backup status...',
+            onTap: null,
+          ),
+          error: (e, _) => _SettingsTile(
+            icon: Icons.error_outline_rounded,
+            title: 'Google Drive Backup',
+            subtitle: 'Failed to load status: $e',
+            onTap: null,
+          ),
+          data: (status) {
+            final linkedToCurrentUser =
+                status.linkedAppUserId == null ||
+                    status.linkedAppUserId == AuthService.userId;
+
+            return Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: AppTheme.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.cloud_sync_rounded,
+                          color: AppTheme.primary,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Google Drive Backup',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            Text(
+                              status.isSignedIn
+                                  ? 'Connected: ${status.accountEmail}'
+                                  : 'Not connected',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    linkedToCurrentUser
+                        ? 'Linked with current app account'
+                        : 'Drive account linked to another app user',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: linkedToCurrentUser
+                              ? AppTheme.advance
+                              : Colors.orange,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<int>(
+                    initialValue: status.scheduleDays,
+                    decoration: const InputDecoration(
+                      labelText: 'Auto backup interval',
+                    ),
+                    items: const [1, 7, 14, 30]
+                        .map(
+                          (d) => DropdownMenuItem<int>(
+                            value: d,
+                            child: Text('Every $d day${d == 1 ? '' : 's'}'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) async {
+                      if (v == null) return;
+                      await GoogleDriveBackupService()
+                          .setBackupIntervalDays(v);
+                      ref.invalidate(driveBackupStatusProvider);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  if (status.storageUsedPercent != null) ...[
+                    Text(
+                      'Drive storage used: ${status.storageUsedPercent!.toStringAsFixed(1)}%',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        minHeight: 8,
+                        value: math.min(
+                          status.storageUsedPercent! / 100,
+                          1,
+                        ),
+                        backgroundColor: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHigh,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          status.storageUsedPercent! >= 90
+                              ? AppTheme.debt
+                              : AppTheme.primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FilledButton.icon(
+                        onPressed: () async {
+                          if (!status.isSignedIn) {
+                            final connected = await GoogleDriveBackupService()
+                                .connectDriveAccount();
+                            if (!context.mounted) return;
+
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  connected
+                                      ? 'Google Drive connected'
+                                      : 'Drive connection cancelled',
+                                ),
+                              ),
+                            );
+                            ref.invalidate(driveBackupStatusProvider);
+                            return;
+                          }
+
+                          if (!isOnline) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Go online to run Drive backup'),
+                              ),
+                            );
+                            return;
+                          }
+
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Running Drive backup...')),
+                          );
+
+                          try {
+                            final result = await GoogleDriveBackupService()
+                                .backupNow(interactive: true);
+                            if (!context.mounted) return;
+
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                backgroundColor: AppTheme.advance,
+                                content: Text(
+                                  'Backup uploaded to ${result.dateFolderName} (${result.transactionCount} transactions, ${result.uploadedInvoiceCount} invoices)',
+                                ),
+                              ),
+                            );
+                          } catch (e) {
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Drive backup failed: $e')),
+                            );
+                          } finally {
+                            ref.invalidate(driveBackupStatusProvider);
+                          }
+                        },
+                        icon: Icon(
+                          status.isSignedIn
+                              ? Icons.backup_rounded
+                              : Icons.login_rounded,
+                        ),
+                        label: Text(
+                          status.isSignedIn
+                              ? 'Backup Now'
+                              : 'Sign In Drive',
+                        ),
+                      ),
+                      if (status.isSignedIn) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            await GoogleDriveBackupService().disconnectDriveAccount();
+                            ref.invalidate(driveBackupStatusProvider);
+                          },
+                          icon: const Icon(Icons.link_off_rounded),
+                          label: const Text(
+                            'Disconnect',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (status.lastBackupAt != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Last backup: ${DateFormat('dd MMM yyyy, hh:mm a').format(status.lastBackupAt!)}',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    'Drive path: SmartKhaata/date/invoices + csv + json',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurfaceVariant,
+                        ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
         const SizedBox(height: 2),
         _SettingsTile(

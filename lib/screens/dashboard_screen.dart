@@ -7,6 +7,7 @@ import '../config/app_theme.dart';
 import '../providers/transaction_provider.dart';
 import '../providers/customer_provider.dart';
 import '../providers/connectivity_provider.dart';
+import '../services/haptic_service.dart';
 import '../services/sync_service.dart';
 import '../widgets/balance_card.dart';
 import '../widgets/transaction_card.dart';
@@ -38,6 +39,7 @@ class DashboardScreen extends ConsumerWidget {
 
     return RefreshIndicator(
       onRefresh: () async {
+        await HapticService.medium();
         ref.invalidate(transactionListProvider);
         ref.invalidate(customerListProvider);
         ref.invalidate(balanceSummaryProvider);

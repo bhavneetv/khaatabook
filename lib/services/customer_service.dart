@@ -82,7 +82,8 @@ class CustomerService {
     if (userId == null) return [];
 
     final results = await DatabaseHelper.getCustomers(userId);
-    return results.map((e) => Customer.fromLocalJson(e)).toList();
+    final customers = results.map((e) => Customer.fromLocalJson(e)).toList();
+    return _dedupeCustomers(customers);
   }
 
   /// Get a single customer
@@ -100,9 +101,78 @@ class CustomerService {
         .toList();
   }
 
+  /// Returns existing customer if same-name + same phone + same address exists.
+  /// If phone/address are both empty for the new entry, any same-name match is treated as duplicate.
+  static Future<Customer?> findDuplicateForNewEntry({
+    required String name,
+    String? phone,
+    String? address,
+  }) async {
+    final normalizedName = _normalizeText(name);
+    if (normalizedName.isEmpty) return null;
+
+    final normalizedPhone = _normalizePhone(phone);
+    final normalizedAddress = _normalizeText(address);
+
+    final customers = await getCustomers();
+    final sameName = customers
+        .where((c) => _normalizeText(c.name) == normalizedName)
+        .toList();
+
+    if (sameName.isEmpty) return null;
+
+    if (normalizedPhone.isEmpty && normalizedAddress.isEmpty) {
+      return sameName.first;
+    }
+
+    for (final customer in sameName) {
+      final phoneMatches =
+          _normalizePhone(customer.phone) == normalizedPhone;
+      final addressMatches =
+          _normalizeText(customer.address) == normalizedAddress;
+      if (phoneMatches && addressMatches) {
+        return customer;
+      }
+    }
+
+    return null;
+  }
+
   /// Get customer balance summary
   static Future<Map<String, double>> getCustomerBalance(
       String customerId) async {
     return await DatabaseHelper.getCustomerBalance(customerId);
+  }
+
+  static List<Customer> _dedupeCustomers(List<Customer> customers) {
+    final bySignature = <String, Customer>{};
+
+    for (final customer in customers) {
+      final signature = [
+        _normalizeText(customer.name),
+        _normalizePhone(customer.phone),
+        _normalizeText(customer.address),
+        _normalizeText(customer.city),
+      ].join('|');
+
+      final existing = bySignature[signature];
+      if (existing == null || customer.updatedAt.isAfter(existing.updatedAt)) {
+        bySignature[signature] = customer;
+      }
+    }
+
+    final deduped = bySignature.values.toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return deduped;
+  }
+
+  static String _normalizeText(String? value) {
+    if (value == null) return '';
+    return value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  }
+
+  static String _normalizePhone(String? value) {
+    if (value == null) return '';
+    return value.replaceAll(RegExp(r'\D'), '');
   }
 }
