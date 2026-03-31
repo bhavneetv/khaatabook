@@ -1,16 +1,71 @@
-# khaatabook
+# Smart Khaata
 
-A new Flutter project.
+Smart Khaata is a Flutter app for managing customer ledger entries with online and offline support, sync, and Google Drive backup.
 
-## Getting Started
+## Features
 
-This project is a starting point for a Flutter application.
+- Customer and entry management
+- Offline-first data handling with later sync
+- Dashboard, entries, and settings pages
+- Dark mode
+- Haptic feedback controls (including offline haptic alerts)
+- Google Drive backup integration
 
-A few resources to get you started if this is your first Flutter project:
+## Clone Project
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+```bash
+git clone <your-repository-url>
+cd khaatabook
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Local Development Setup
+
+1. Install Flutter SDK and platform tools:
+- Android: Android Studio + Android SDK
+- iOS: Xcode (macOS only)
+
+2. Create `.env` from `example.env` and fill values:
+
+```bash
+cp example.env .env
+```
+
+3. Install packages:
+
+```bash
+flutter pub get
+```
+
+4. Run app in debug mode:
+
+```bash
+flutter run
+```
+
+## Build App
+
+### Android release APK
+
+```bash
+flutter build apk --release
+```
+
+### Android App Bundle (Play Store)
+
+```bash
+flutter build appbundle --release
+```
+
+### iOS release build (macOS only)
+
+```bash
+flutter build ios --release
+```
+
+For App Store distribution, open the iOS project in Xcode, configure signing, then archive and upload.
+
+## Security Notes
+
+- Never commit real secrets to git.
+- Keep `.env` local only.
+- Rotate any key that was accidentally exposed.

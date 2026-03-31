@@ -1,13 +1,13 @@
 import 'dart:convert';
 
 import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/env_config.dart';
 import '../models/customer.dart';
 import '../models/transaction.dart';
 import 'auth_service.dart';
@@ -67,8 +67,9 @@ class GoogleDriveBackupService {
   GoogleDriveBackupService._internal()
       : _googleSignIn = GoogleSignIn(
           scopes: _driveScopes,
-          clientId: _envOrNull('GOOGLE_DRIVE_CLIENT_ID'),
-          serverClientId: _envOrNull('GOOGLE_DRIVE_SERVER_CLIENT_ID'),
+        clientId: EnvConfig.optional(EnvConfig.googleDriveClientIdKey),
+        serverClientId:
+          EnvConfig.optional(EnvConfig.googleDriveServerClientIdKey),
         );
 
   static const String _rootFolderName = 'SmartKhaata';
@@ -86,12 +87,6 @@ class GoogleDriveBackupService {
 
   final ConnectivityService _connectivity = ConnectivityService();
   final GoogleSignIn _googleSignIn;
-
-  static String? _envOrNull(String key) {
-    final value = dotenv.env[key]?.trim();
-    if (value == null || value.isEmpty) return null;
-    return value;
-  }
 
   Future<int> getBackupIntervalDays() async {
     final prefs = await SharedPreferences.getInstance();

@@ -1,15 +1,8 @@
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'env_config.dart';
 
 class SupabaseConfig {
-  static String get supabaseUrl => _required('SUPABASE_URL');
+  static String get supabaseUrl => EnvConfig.required(EnvConfig.supabaseUrlKey);
 
-  static String get supabaseAnonKey => _required('SUPABASE_ANON_KEY');
-
-  static String _required(String key) {
-    final value = dotenv.env[key];
-    if (value == null || value.trim().isEmpty) {
-      throw StateError('Missing required env variable: $key');
-    }
-    return value;
-  }
+  static String get supabaseAnonKey =>
+      EnvConfig.required(EnvConfig.supabaseAnonKeyKey);
 }

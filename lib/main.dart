@@ -6,6 +6,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config/supabase_config.dart';
+import 'config/env_config.dart';
 import 'config/app_theme.dart';
 import 'config/app_routes.dart';
 import 'providers/theme_provider.dart';
@@ -27,6 +28,7 @@ void main() async {
 
   // Load environment values from asset bundle.
   await dotenv.load(fileName: '.env');
+  EnvConfig.validateStartup();
 
   // Initialize Supabase
   await Supabase.initialize(
