@@ -9,8 +9,11 @@ import 'config/supabase_config.dart';
 import 'config/app_theme.dart';
 import 'config/app_routes.dart';
 import 'providers/theme_provider.dart';
+import 'providers/haptic_provider.dart';
+import 'providers/connectivity_provider.dart';
 import 'services/connectivity_service.dart';
 import 'services/google_drive_backup_service.dart';
+import 'services/haptic_service.dart';
 import 'services/sync_service.dart';
 
 void main() async {
@@ -53,11 +56,20 @@ class SmartKhaataApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(hapticEnabledProvider);
+
+    ref.listen<bool>(isOnlineProvider, (previous, next) {
+      if (previous == null || previous == next) return;
+      if (!next) {
+        unawaited(HapticService.offlineAlert());
+      }
+    });
+
     final themeMode = ref.watch(themeProvider);
     final router = ref.watch(routerProvider);
 
     return MaterialApp.router(
-      title: 'SmartKhaata',
+      title: 'Smart Khaata',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,

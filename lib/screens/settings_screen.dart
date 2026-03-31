@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -9,12 +10,14 @@ import 'package:share_plus/share_plus.dart';
 import 'dart:io';
 import '../config/app_theme.dart';
 import '../providers/theme_provider.dart';
+import '../providers/haptic_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/customer_provider.dart';
 import '../providers/drive_backup_provider.dart';
 import '../providers/transaction_provider.dart';
 import '../services/auth_service.dart';
 import '../services/google_drive_backup_service.dart';
+import '../services/haptic_service.dart';
 import '../services/sync_service.dart';
 import '../services/transaction_service.dart';
 import '../services/customer_service.dart';
@@ -29,6 +32,7 @@ class SettingsScreen extends ConsumerWidget {
     final transactionsAsync = ref.watch(transactionListProvider);
     final customersAsync = ref.watch(customerListProvider);
     final isDark = themeMode == ThemeMode.dark;
+    final isHapticsEnabled = ref.watch(hapticEnabledProvider);
     final backupStatusAsync = ref.watch(driveBackupStatusProvider);
 
     final unsyncedTxCount = transactionsAsync.whenOrNull(
@@ -143,12 +147,29 @@ class SettingsScreen extends ConsumerWidget {
           title: 'Dark Mode',
           trailing: Switch.adaptive(
             value: isDark,
-            onChanged: (_) =>
-                ref.read(themeProvider.notifier).toggleTheme(),
+            onChanged: (_) {
+              ref.read(themeProvider.notifier).toggleTheme();
+            },
             activeThumbColor: AppTheme.primary,
           ),
-          onTap: () =>
-              ref.read(themeProvider.notifier).toggleTheme(),
+          onTap: () {
+            ref.read(themeProvider.notifier).toggleTheme();
+          },
+        ),
+        _SettingsTile(
+          icon: Icons.vibration_rounded,
+          title: 'Haptic Feedback',
+          subtitle: 'Vibrate on navigation, actions, and offline alerts',
+          trailing: Switch.adaptive(
+            value: isHapticsEnabled,
+            onChanged: (value) {
+              unawaited(_setHaptics(context, ref, value));
+            },
+            activeThumbColor: AppTheme.primary,
+          ),
+          onTap: () {
+            unawaited(_setHaptics(context, ref, !isHapticsEnabled));
+          },
         ),
 
         const SizedBox(height: 24),
@@ -161,6 +182,7 @@ class SettingsScreen extends ConsumerWidget {
           child: FilledButton.icon(
             onPressed: () async {
               if (!isOnline) {
+                unawaited(HapticService.offlineAlert());
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('You are offline. Connect to sync data.'),
@@ -377,6 +399,7 @@ class SettingsScreen extends ConsumerWidget {
                           }
 
                           if (!isOnline) {
+                            unawaited(HapticService.offlineAlert());
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 content: Text('Go online to run Drive backup'),
@@ -452,7 +475,7 @@ class SettingsScreen extends ConsumerWidget {
                   ],
                   const SizedBox(height: 4),
                   Text(
-                    'Drive path: SmartKhaata/date/invoices + csv + json',
+                    'Drive path: Smart Khaata/date/invoices + csv + json',
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: Theme.of(context)
                               .colorScheme
@@ -488,7 +511,7 @@ class SettingsScreen extends ConsumerWidget {
         // App info
         Center(
           child: Text(
-            'SmartKhaata v1.0.0',
+            'Smart Khaata v1.0.0',
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
@@ -499,7 +522,29 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _setHaptics(
+    BuildContext context,
+    WidgetRef ref,
+    bool enabled,
+  ) async {
+    await ref.read(hapticEnabledProvider.notifier).setEnabled(enabled);
+
+    if (enabled) {
+      await HapticService.selection();
+    }
+
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          enabled ? 'Haptic feedback enabled' : 'Haptic feedback disabled',
+        ),
+      ),
+    );
+  }
+
   void _signOut(BuildContext context) async {
+    unawaited(HapticService.medium());
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -520,6 +565,7 @@ class SettingsScreen extends ConsumerWidget {
     );
 
     if (confirm == true) {
+      unawaited(HapticService.selection());
       await AuthService.signOut();
       if (context.mounted) context.go('/login');
     }
@@ -540,12 +586,12 @@ class SettingsScreen extends ConsumerWidget {
           const JsonEncoder.withIndent('  ').convert(data);
       final dir = await getApplicationDocumentsDirectory();
       final file = File(
-          '${dir.path}/smartkhaata_backup_${DateTime.now().millisecondsSinceEpoch}.json');
+          '${dir.path}/smart_khaata_backup_${DateTime.now().millisecondsSinceEpoch}.json');
       await file.writeAsString(jsonStr);
 
       await Share.shareXFiles(
         [XFile(file.path)],
-        text: 'SmartKhaata Data Backup',
+        text: 'Smart Khaata Data Backup',
       );
     } catch (e) {
       if (context.mounted) {

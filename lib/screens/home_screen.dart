@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../services/haptic_service.dart';
 import 'dashboard_screen.dart';
 import 'entries_screen.dart';
 import 'settings_screen.dart';
@@ -26,6 +29,12 @@ class _HomeScreenState extends State<HomeScreen> {
     'Entries',
     'Settings',
   ];
+
+  void _onTabSelected(int index) {
+    if (_currentIndex == index) return;
+    unawaited(HapticService.selection());
+    setState(() => _currentIndex = index);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -69,7 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: Icons.dashboard_rounded,
                     label: 'Dashboard',
                     selected: _currentIndex == 0,
-                    onTap: () => setState(() => _currentIndex = 0),
+                    onTap: () => _onTabSelected(0),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -78,7 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: Icons.receipt_long_rounded,
                     label: 'Entries',
                     selected: _currentIndex == 1,
-                    onTap: () => setState(() => _currentIndex = 1),
+                    onTap: () => _onTabSelected(1),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -87,7 +96,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: Icons.settings_rounded,
                     label: 'Settings',
                     selected: _currentIndex == 2,
-                    onTap: () => setState(() => _currentIndex = 2),
+                    onTap: () => _onTabSelected(2),
                   ),
                 ),
               ],

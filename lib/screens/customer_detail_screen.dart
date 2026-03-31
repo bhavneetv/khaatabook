@@ -374,7 +374,7 @@ class CustomerDetailScreen extends ConsumerWidget {
     List transactions,
   ) {
     final buffer = StringBuffer();
-    buffer.writeln('📒 SmartKhaata - Customer Report');
+    buffer.writeln('📒 Smart Khaata - Customer Report');
     buffer.writeln('Customer: ${customer.name}');
     if (customer.phone?.isNotEmpty == true) {
       buffer.writeln('Phone: ${customer.phone}');

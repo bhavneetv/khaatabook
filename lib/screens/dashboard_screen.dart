@@ -57,6 +57,7 @@ class DashboardScreen extends ConsumerWidget {
               child: FilledButton.icon(
                 onPressed: () async {
                   if (!isOnline) {
+                    await HapticService.offlineAlert();
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content:

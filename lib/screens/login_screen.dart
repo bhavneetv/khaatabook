@@ -120,7 +120,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 20),
                 Text(
-                  'SmartKhaata',
+                  'Smart Khaata',
                   style:
                       Theme.of(context).textTheme.headlineMedium?.copyWith(
                             color: Colors.white,

@@ -107,7 +107,7 @@ class _SplashScreenState extends State<SplashScreen>
                 const SizedBox(height: 24),
                 // App Name
                 Text(
-                  'SmartKhaata',
+                  'Smart Khaata',
                   style: Theme.of(context).textTheme.headlineLarge?.copyWith(
                         color: Colors.white,
                         fontWeight: FontWeight.w700,

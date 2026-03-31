@@ -484,7 +484,7 @@ class _AddEntryScreenState extends ConsumerState<AddEntryScreen> {
         if (isOnlineAtSave) {
           unawaited(HapticService.light());
         } else {
-          unawaited(HapticService.heavy());
+          unawaited(HapticService.offlineAlert());
         }
 
         ScaffoldMessenger.of(context).showSnackBar(
