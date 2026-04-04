@@ -14,7 +14,7 @@ Smart Khaata is a Flutter app for managing customer ledger entries with online a
 ## Clone Project
 
 ```bash
-git clone <your-repository-url>
+git clone https://github.com/bhavneetv/khaatabook
 cd khaatabook
 ```
 
